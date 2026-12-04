@@ -37,7 +37,7 @@ export default class Toast extends View {
           .min_w(0)
           .overflow_hidden()
           .child(text(login ? `${login[1]} needs a login: run` : p.title ?? "").font_semibold().text_size(13).text_color(t.foreground))
-          .when(!login && Boolean(p.body), (el) => el.child(text(p.body).text_size(12).text_color(t.muted)))
+          .when(!login && Boolean(p.body), (el) => el.child(text(p.body).id("toast-body").tooltip(p.body).text_size(12).text_color(t.muted)))
           .when(Boolean(login), (el) => el.child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command))
             .child(div().id("toast-login-copy").flex_none().px(6).py(3).rounded(4).bg(t.raised)
@@ -45,6 +45,12 @@ export default class Toast extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(command); this.copied = true; cx.notify(); })
               .child(this.copied ? "Copied" : "Copy")))),
       )
+      // Errors and warnings are often longer than the toast: their full text can be copied.
+      .when(!login && Boolean(p.body) && (p.level === "error" || p.level === "warning"), (el) => el.child(
+        div().id("toast-copy").flex_none().px(6).py(3).rounded(4).bg(t.raised).text_size(12).text_color(t.foreground)
+          .cursor_pointer().hover(s => s.bg(t.hover)).tooltip("Copier le message complet")
+          .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(`${p.title ?? ""}\n${p.body}`.trim()); this.copied = true; cx.notify(); })
+          .child(this.copied ? "Copié" : "Copier")))
       .child(div().id("toast-close").size(22).flex_none().flex().items_center().justify_center().rounded(5)
         .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Fermer")
         .on_click((_e, cx) => { cx.stop_propagation(); closeOverlay(p.overlay); })

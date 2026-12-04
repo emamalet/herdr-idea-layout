@@ -1,4 +1,8 @@
 {
+  "terminal": {
+    "ctrl-shift-f": "idea-stripe.find-in-files",
+    "alt-shift-f": "terminal.search"
+  },
   "layout:idea-layout": {
     "alt-1": "idea-stripe.project",
     "alt-0": "idea-stripe.commit",
@@ -14,6 +18,8 @@
     "alt-shift-left": "idea-stripe.term-prev",
     "alt-shift-w": "idea-stripe.term-close",
     "alt-shift-s": "idea-stripe.term-menu",
-    "shift-escape": "idea-stripe.hide"
+    "shift-escape": "idea-stripe.hide",
+    "ctrl-shift-f": "idea-stripe.find-in-files",
+    "ctrl-shift-n": "idea-stripe.find-file"
   }
 }

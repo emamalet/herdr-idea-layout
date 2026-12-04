@@ -1,7 +1,5 @@
 // YAML colors: the Editor's tree-sitter colors give keys and values the same "string" color.
 // Text is split into [text, kind] spans per line; kinds map to syntax.js "yaml.*" colors.
-import { spanView } from "./spans.js";
-
 const KEY = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"?:,\[\]{}&*!|>%@`-][^#]*?)(\s*:)(?=\s|$)/;
 const PLAIN = /^(true|false|null|~|yes|no|on|off)$/i;
 
@@ -46,9 +44,3 @@ export function tokenize(text) {
   return out;
 }
 
-export const yamlView = (lines, t, font, syntax) => spanView("yaml", lines, t, font, {
-  color: { top: syntax["yaml.top"], key: syntax["yaml.key"], value: syntax["yaml.value"], string: syntax["yaml.string"],
-    comment: syntax["yaml.comment"], anchor: syntax["yaml.anchor"], default: syntax["yaml.plain"] },
-  bold: new Set(["top", "key"]),
-  wrap: new Set(["value", "string", "comment"]),
-});

@@ -2,7 +2,7 @@
 $ErrorActionPreference = "Stop"
 $src = Join-Path $HOME ".config\herdr-app"
 $dst = $PSScriptRoot
-$mods = "idea-stripe", "idea-topbar", "idea-placeholder", "idea-dockbar", "idea-git", "idea-maven", "idea-database", "idea-viewer", "idea-projects", "idea-worktree", "idea-commit", "idea-toast"
+$mods = "idea-stripe", "idea-topbar", "idea-placeholder", "idea-dockbar", "idea-git", "idea-maven", "idea-database", "idea-viewer", "idea-projects", "idea-worktree", "idea-commit", "idea-toast", "idea-search", "idea-usage"
 
 foreach ($m in $mods) {
     $to = Join-Path $dst "mods\$m"

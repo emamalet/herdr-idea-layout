@@ -27,7 +27,12 @@ export default class Topbar extends View {
     const chip = (id, children, action, tip) => h_flex().id(id).h(28).px(8).gap(6).flex_none().items_center().rounded(6)
       .text_color(t.foreground).hover(s => s.bg(t.hover)).tooltip(tip)
       .on_mouse_down("left", stop).on_click(action).children(children);
-    return h_flex().size_full().pl(8).gap(2).items_center().bg(t.chrome).text_size(13)
+    // The block is sized to its content, so the tabs start right after the branch.
+    return h_flex().size_full().pl(8).items_center().bg(t.chrome).text_size(13).child(h_flex().flex_none().gap(2).items_center()
+      .on_size_change((size) => {
+        const want = Math.ceil(size.width) + 6;
+        if (Math.abs(want - (this.width ?? 0)) > 1) { this.width = want; run("layout.resize", { id: "idea-topbar", px: want }); }
+      })
       .child(chip("menu", [svg(icon("menu")).size(16).text_color(t.muted)], () => run("app.palette"), "Commandes (Ctrl+Shift+P)"))
       .child(chip("space", [
         tile(space?.name, 20),
@@ -38,7 +43,7 @@ export default class Topbar extends View {
         svg(icon("branch")).size(15).text_color(t.muted),
         div().max_w(200).truncate().child(space.branch),
         svg(icon("chevron")).size(14).text_color(t.muted),
-      ], () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "Worktrees")));
+      ], () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "Worktrees"))));
   }
 
   menu() {

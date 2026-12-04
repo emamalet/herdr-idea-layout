@@ -1,10 +1,11 @@
 // Commit tool window, without a preview pane (double-click opens a diff tab, diff.js): staged and unstaged files with +/− buttons,
-// a message (history button: your recent messages), then one button that steps Commit -> Push -> Create the MR (glab, gh for GitHub),
+// a message (history button: your recent messages), then one button that steps Commit -> Push -> Create the MR (glab, gh for GitHub)
+// (Push forcé --force-with-lease instead when the local history was rewritten),
 // the last step skipped when the branch already has one (its head ref, from ls-remote).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { initDiff, renderDiff, openDiff } from "./diff.js";
-import { spaces, panes, focused, shared, layout, exec, run, notify, checking, props, theme as herdrTheme, window } from "herdr";
+import { initDiff, renderDiff, openDiff, closeDiffs } from "./diff.js";
+import { spaces, panes, focused, shared, layout, exec, run, settings, checking, props, theme as herdrTheme, window } from "herdr";
 // Herdr gives mods only the root's colors for now: the layout block can override some in props.colors.
 const theme = () => { const p = props(); return { ...herdrTheme(), ...(p?.tint && { background: p.tint, chrome: p.tint }), ...p?.colors }; };
 
@@ -92,7 +93,7 @@ export default class Commit extends View {
     try {
       const { cwd, on } = this.location();
       if (cwd !== this.cwd || on !== this.on) {
-        this.cwd = cwd; this.on = on; this.root = null; this.error = null; this.sig = null; this.mr = null; this.mrKey = null; this.history = null;
+        this.cwd = cwd; this.on = on; this.root = null; this.error = null; this.sig = null; this.mr = null; this.mrKey = null; this.stale = false; this.history = null;
         const top = cwd ? await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null) : null;
         if (top?.code !== 0) { this.error = cwd ? "Pas un dépôt Git" : "Aucun dossier"; this.staged = []; this.unstaged = []; return; }
         this.root = top.stdout.trim();
@@ -110,6 +111,7 @@ export default class Commit extends View {
         this.sig = r.stdout;
         Object.assign(this, parseStatus(r.stdout));
         this.error = null;
+        this.rewritten = await this.isRewritten();
       }
       this.checkMr(cx);
       if (this.showHistory && !this.history) this.loadHistory(cx);
@@ -130,19 +132,70 @@ export default class Commit extends View {
         for (const args of steps) {
           const r = await this.git(args, 300000);
           out += `${r.stdout}\n${r.stderr}\n`;
-          if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").slice(-6).join("\n") || `git ${args[0]} a échoué`);
+          if (r.code !== 0) {
+            const lines = (r.stderr || r.stdout).split("\n").map(l => l.trim()).filter(Boolean);
+            const e = new Error(lines.find(l => /^(error|fatal)\b|\[rejected\]|\[remote rejected\]/i.test(l)) ?? lines.at(-1) ?? `git ${args[0]} a échoué`);
+            e.details = out.trim();
+            throw e;
+          }
         }
         await after?.(out, cx);
-      } catch (e) { notify({ title: label, body: String(e?.message ?? e), level: "error" }); }
+      } catch (e) { this.report("error", `${label} en échec`, String(e?.message ?? e), e?.details, cx); }
       finally { this.busy = null; this.sig = null; this.polling = false; await this.poll(cx); cx.notify(); }
     });
+  }
+
+  // The outcome of the last action, shown in the panel above the message (a toast would cover the button).
+  // Errors stay until closed or replaced, with the full git output on demand; the rest fades after a few seconds.
+  report(level, title, body, details, cx) {
+    const s = { level, title, body, details: details || null };
+    this.status = s; this.statusOpen = false; this.copied = false;
+    if (level !== "error") cx.timer.after(6000, (cx) => { if (this.status === s) { this.status = null; cx.notify(); } });
+    cx.notify();
   }
 
   stage(files, cx) { this.act("Ajout", [["add", "-A", "--", ...files.map(f => f.path)]], cx); }
   unstage(files, cx) { this.act("Retrait", [["reset", "-q", "--", ...files.flatMap(f => f.from ? [f.path, f.from] : [f.path])]], cx); }
 
+  // Behind an upstream we pushed ourselves (it is in the branch's reflog): the history was rewritten here
+  // (rebase, squash, drop, reset), so the remote must be replaced, not merged back.
+  async isRewritten() {
+    const h = this.head;
+    if (!h.branch || !h.upstream || !h.behind) return false;
+    const [u, log] = await Promise.all([this.git(["rev-parse", "@{u}"]), this.git(["reflog", "show", "-n", "500", "--format=%H", `refs/heads/${h.branch}`])]);
+    return u.code === 0 && log.code === 0 && log.stdout.split("\n").includes(u.stdout.trim());
+  }
+
+  async behind() {
+    const r = await this.git(["rev-list", "--left-right", "--count", "HEAD...@{u}"]);
+    const [ahead, behind] = r.code === 0 ? r.stdout.trim().split(/\s+/).map(Number) : [];
+    return r.code === 0 ? { ahead, behind } : null;
+  }
+
+  fetch(cx) {
+    this.act("Fetch", [["fetch", "--prune", "origin"]], cx, async (_out, cx) => {
+      const c = await this.behind();
+      this.report("success", "Fetch", !c ? "Références distantes à jour"
+        : c.behind ? `${c.behind} commit${c.behind > 1 ? "s" : ""} à récupérer (Pull)` : "Branche à jour", null, cx);
+      this.mrKey = null;
+    });
+  }
+
+  // Merge or rebase as git is configured (pull.rebase); local changes are stashed and put back.
+  pull(cx) {
+    this.act("Pull", [["pull", "--no-edit", "--autostash"]], cx, async (out, cx) => {
+      const lines = out.split("\n").map(l => l.trim()).filter(Boolean);
+      const what = lines.find(l => /already up to date|déjà à jour/i.test(l)) ? "Déjà à jour"
+        : lines.find(l => /files? changed/.test(l)) ?? lines.find(l => /^(Fast-forward|Successfully rebased)/.test(l)) ?? "Branche mise à jour";
+      this.report("success", "Pull", what, out.trim(), cx);
+      this.mrKey = null;
+    });
+  }
+
   // An open merge request has its head ref (refs/merge-requests/N/head on GitLab, refs/pull/N/head on GitHub)
   // on the pushed commit: one ls-remote, no token. Checked again when the upstream moves, or every minute.
+  // The same call reads the remote branch itself: if it moved since the last fetch, the branch needs a pull
+  // (and the MR is matched against that remote head, not the stale local copy).
   checkMr(cx, force = false) {
     const h = this.head;
     if (this.mrBusy || !this.root || !h.branch || !h.upstream) return;
@@ -152,20 +205,26 @@ export default class Commit extends View {
         const sha = (await this.git(["rev-parse", "@{u}"])).stdout.trim();
         const key = `${this.root}|${h.branch}|${sha}`;
         if (!sha || (!force && key === this.mrKey && Date.now() - this.mrAt < 60000)) return;
-        const r = await this.git(["ls-remote", "origin", ...MR_REFS], 60000);
+        const ref = h.upstream.startsWith("origin/") ? `refs/heads/${h.upstream.slice(7)}` : null;
+        const r = await this.git(["ls-remote", "origin", ...(ref ? [ref] : []), ...MR_REFS], 60000);
         if (r.code !== 0) return;
-        const id = r.stdout.split("\n").find(l => l.startsWith(`${sha}\t`))?.match(/\/(\d+)\/head/)?.[1];
+        const refs = r.stdout.split("\n").map(l => l.trim().split("\t")).filter(([s, n]) => s && n);
+        const remote = (ref && refs.find(([, n]) => n === ref)?.[0]) || sha;
+        const id = refs.find(([s, n]) => s === remote && /\/\d+\/head$/.test(n))?.[1].match(/\/(\d+)\/head$/)[1];
         this.mr = id ? { id, url: `${this.web}/${this.github ? "pull" : "-/merge_requests"}/${id}` } : null;
+        this.stale = remote !== sha;
         this.mrKey = key; this.mrAt = Date.now();
       } catch { }
       finally { this.mrBusy = false; cx.notify(); }
     });
   }
 
-  // What the single button does next: commit, then push, then open the merge request (unless one is already open).
+  // What the single button does next: commit, then pull when behind, then push, then open the merge request (unless one is already open).
   step() {
     const h = this.head ?? {}, target = this.target.value().trim();
     if (this.staged.length) return "commit";
+    if (h.upstream && this.rewritten && !this.stale) return "force";
+    if (h.upstream && (h.behind > 0 || this.stale)) return "pull";
     if (h.branch && (!h.upstream || h.ahead > 0)) return "push";
     const known = this.mrKey?.startsWith(`${this.root}|${h.branch}|`);
     if (h.upstream && known && !this.mr && target && target !== h.branch) return "mr";
@@ -174,16 +233,24 @@ export default class Commit extends View {
 
   submit(cx) {
     const step = this.step(), msg = this.message.value().trim();
-    if (step === "commit" && msg) this.act("Commit", [["commit", "-m", msg]], cx, async () => {
+    if (step === "commit" && msg) this.act("Commit", [["commit", "-m", msg]], cx, async (_out, cx) => {
       this.message.set_value(""); this.history = null;
-      notify({ title: "Commit", body: msg.split("\n")[0], level: "success" });
+      this.report("commit", "Commit", msg.split("\n")[0], null, cx);
     });
     if (step === "push") this.act("Push", [["push", ...(this.head.upstream ? [] : ["-u", "origin", "HEAD"])]], cx, async (out, cx) => {
       const url = out.match(URL_RE)?.[0];
-      notify({ title: "Push", body: `Branche ${this.head.branch ?? ""} poussée${url && !/\/new/.test(url) ? ` : ${url}` : ""}`, level: "success" });
+      this.report("success", "Push", `Branche ${this.head.branch ?? ""} poussée${url && !/\/new/.test(url) ? ` : ${url}` : ""}`, null, cx);
+      closeDiffs(this.root, this.on);
       this.mrKey = null;
       cx.timer.after(4000, (cx) => this.checkMr(cx, true));
     });
+    if (step === "force") this.act("Push forcé", [["push", "--force-with-lease"]], cx, async (_out, cx) => {
+      this.report("success", "Push forcé", `Branche ${this.head.branch ?? ""} remplacée sur ${this.head.upstream ?? "le dépôt distant"}`, null, cx);
+      closeDiffs(this.root, this.on);
+      this.mrKey = null;
+      cx.timer.after(4000, (cx) => this.checkMr(cx, true));
+    });
+    if (step === "pull") this.pull(cx);
     if (step === "mr") this.act(this.github ? "PR" : "MR", [], cx, async (_out, cx) => this.createMr(cx));
   }
 
@@ -198,14 +265,14 @@ export default class Commit extends View {
       const id = url.match(/(\d+)$/)?.[1];
       this.mr = id ? { id, url } : this.mr;
       cx.open_url(url);
-      notify({ title: this.github ? "Pull request créée" : "Merge request créée", body: url, level: "success" });
+      this.report("success", this.github ? "Pull request créée" : "Merge request créée", url, null, cx);
       return;
     }
     // No CLI (or it failed): the prefilled creation form, in the browser.
     const q = (k, v) => `merge_request%5B${k}%5D=${encodeURIComponent(v)}`;
     cx.open_url(this.github ? `${this.web}/compare/${encodeURIComponent(target)}...${encodeURIComponent(branch)}?expand=1`
       : `${this.web}/-/merge_requests/new?${q("source_branch", branch)}&${q("target_branch", target)}`);
-    notify({ title: `${cmd} indisponible`, body: `${text.trim().split("\n").slice(-2).join(" ")} - formulaire ouvert dans le navigateur`, level: "warning" });
+    this.report("warning", `${cmd} indisponible`, "formulaire ouvert dans le navigateur", text.trim(), cx);
   }
 
   // Your last commit messages in this repo, newest first, without duplicates.
@@ -228,6 +295,28 @@ export default class Commit extends View {
     cx.notify();
   }
   // ---- rendering ----
+
+  statusBox(t) {
+    const s = this.status, open = this.statusOpen && Boolean(s.details);
+    // Commit in blue, push/pull/fetch in green, an error in red.
+    const color = { error: t.ansi1 ?? t.blocked, warning: t.working, commit: t.ansi4 ?? t.accent }[s.level] ?? t.ansi2 ?? t.done;
+    const btn = (id, label, tip, fn) => div().id(id).flex_none().px(6).h(20).flex().items_center().rounded(4).text_size(11).text_color(t.muted)
+      .cursor_pointer().hover(st => st.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
+    return v_flex().id("commit-status").rounded(5).border_1().border_color(color).bg(t.background).overflow_hidden()
+      .child(h_flex().id("commit-status-head").min_h(26).px(8).gap(6).items_center()
+        .when(Boolean(s.details), el => el.cursor_pointer().on_click((_e, cx) => { this.statusOpen = !this.statusOpen; cx.notify(); }))
+        .when(Boolean(s.details), el => el.child(svg(chevron(open)).size(11).flex_none().text_color(t.dim)))
+        .child(div().size(7).flex_none().rounded(4).bg(color))
+        .child(div().flex_none().font_semibold().text_size(11.5).text_color(color).child(s.title))
+        .child(div().id("commit-status-body").flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).tooltip(s.body ?? "").child(s.body ?? ""))
+        .when(Boolean(s.details), el => el.child(btn("commit-status-copy", this.copied ? "Copié" : "Copier", "Copier la sortie complète",
+          (cx) => { cx.write_to_clipboard(s.details); this.copied = true; })))
+        .child(this.tool("commit-status-close", "close", "Fermer", (_e, cx) => { this.status = null; cx.notify(); }, t)))
+      .when(open, el => el.child(v_flex().id("commit-status-details").max_h(220).overflow_y_scroll().px(8).py(6).border_t(1).border_color(t.raised)
+        .font_family(settings().font_family).text_size(11).text_color(t.muted)
+        .children(s.details.split("\n").map(l => div().child(l || " ")))));
+  }
 
   tool(id, name, tip, onClick, t) {
     return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.muted)
@@ -280,11 +369,14 @@ export default class Commit extends View {
     const enabled = !this.busy && Boolean(step) && (step !== "commit" || msg.length > 0);
     const n = h.ahead, what = this.github ? "PR" : "MR";
     const label = this.busy ? `${this.busy}…`
+      : step === "pull" ? (h.behind ? `Pull ${h.behind} commit${h.behind > 1 ? "s" : ""}` : "Pull")
+      : step === "force" ? "Push forcé (--force-with-lease)"
       : step === "push" ? (h.upstream ? `Push ${n} commit${n > 1 ? "s" : ""}` : "Publier la branche")
       : step === "mr" ? `Créer la ${what}` : "Commit";
     const why = this.busy ? ""
       : step === "commit" ? (msg ? "" : "Saisissez un message")
-      : step === "push" ? (h.behind ? `En retard de ${h.behind} : faites un pull d'abord` : "")
+      : step === "force" ? "Historique réécrit : la branche distante sera remplacée (refusé si quelqu'un a poussé depuis)"
+      : step === "pull" ? (h.ahead ? `${h.ahead} commit${h.ahead > 1 ? "s" : ""} local à pousser ensuite` : h.behind ? "" : "La branche distante a avancé")
       : step === "mr" || this.mr ? "" : this.unstaged.length ? "Ajoutez des fichiers au commit" : "Rien à commiter";
     const track = [h.ahead ? `↑${h.ahead}` : "", h.behind ? `↓${h.behind}` : ""].filter(Boolean).join(" ");
     return v_flex().id("commit").size_full().min_h(0).bg(t.chrome).text_color(t.foreground).text_size(12.5)
@@ -293,12 +385,15 @@ export default class Commit extends View {
         .when(Boolean(h.branch), el => el.child(svg(icon("branch")).size(12).flex_none().text_color(t.dim)).child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(h.branch)))
         .when(Boolean(track), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(track)))
         .child(div().flex_1())
+        .child(this.tool("commit-fetch", "fetch", "Fetch (git fetch --prune)", (_e, cx) => this.fetch(cx), t))
+        .child(this.tool("commit-pull", "pull", h.upstream ? `Pull depuis ${h.upstream}` : "Pull (pas de branche distante suivie)", (_e, cx) => this.pull(cx), t))
         .child(this.tool("commit-refresh", "refresh", "Rafraîchir", (_e, cx) => this.refresh(cx), t)))
       .child(this.error
         ? div().flex_1().p(12).text_color(t.dim).child(this.error)
         : v_flex().id("commit-files").flex_1().min_h(0).overflow_y_scrollbar().p(4).border_t(1).border_color(t.raised)
           .children([...this.section("staged", "Changements à commiter", this.staged, true, t), ...this.section("unstaged", "Non stagés", this.unstaged, false, t)]))
       .when(!this.error, el => el.child(v_flex().flex_none().p(8).gap(8).border_t(1).border_color(t.raised)
+        .when(Boolean(this.status), el => el.child(this.statusBox(t)))
         .when(Boolean(this.showHistory), el => el.child(this.historyList(t)))
         .child(div().relative().w_full()
           .child(Textarea.new(this.message).w_full().px(8).py(6).pr(30).rounded(5).border_1().border_color(t.input).bg(t.background).text_size(12.5))
@@ -315,6 +410,6 @@ export default class Commit extends View {
           .when(Boolean(this.mr), el => el.child(h_flex().id("commit-mr").flex_none().gap(4).items_center().px(6).h(22).rounded(4).cursor_pointer()
             .text_size(11.5).text_color(t.accent).hover(s => s.bg(t.hover)).tooltip(`Ouvrir ${this.mr.url}`)
             .on_click((_e, cx) => cx.open_url(this.mr.url))
-            .child(`${what} ${this.github ? "#" : "!"}${this.mr?.id} ↗`))))
-        .when(Boolean(why), el => el.child(div().text_size(11).text_color(h.behind && step === "push" ? t.ansi3 : t.dim).child(why)))));
+            .child(`${what} ${this.github ? "#" : "!"}${this.mr?.id} ↗`)))
+          .child(div().id("commit-why").flex_1().min_w(0).truncate().text_size(11).text_color((h.behind && step === "push") || step === "force" ? t.ansi3 : t.dim).when(Boolean(why), el => el.tooltip(why)).child(why)))));
   }}

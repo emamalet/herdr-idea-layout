@@ -1,7 +1,5 @@
 // XML colors: tags take a rainbow color by depth (syntax.js "xml.tag0..2"), attributes,
 // namespace prefixes, values, comments and entities their own "xml.*" color.
-import { spanView } from "./spans.js";
-
 const OUTSIDE = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<!(?:[^>"']|"[^"]*"|'[^']*')*>?|<[?\/]?[^\s<>\/?]*|&[#\w.:-]+;|[^<&]+|&/y;
 const INSIDE = /\s+|([\w.-]+)(?:(:)([\w.-]+))?|=|"[^"]*"?|'[^']*'?|[\/?]?>|[\s\S]/y;
 
@@ -38,8 +36,3 @@ export function tokenize(text) {
   return lines;
 }
 
-export const xmlView = (lines, t, font, syntax) => spanView("xml", lines, t, font, {
-  color: { tag0: syntax["xml.tag0"], tag1: syntax["xml.tag1"], tag2: syntax["xml.tag2"], attr: syntax["xml.attr"],
-    ns: syntax["xml.ns"], value: syntax["xml.value"],     comment: syntax["xml.comment"], entity: syntax["xml.entity"], default: syntax["xml.text"] },
-  wrap: new Set(["text", "value", "comment"]),
-});
