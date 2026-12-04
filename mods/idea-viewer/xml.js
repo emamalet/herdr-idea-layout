@@ -38,7 +38,8 @@ export function tokenize(text) {
   return lines;
 }
 
-export const xmlView = (lines, t, font, syntax) => spanView("xml", lines, t, font, {
+export const xmlView = (lines, t, font, syntax, at) => spanView("xml", lines, t, font, {
+  ...at,
   color: { tag0: syntax["xml.tag0"], tag1: syntax["xml.tag1"], tag2: syntax["xml.tag2"], attr: syntax["xml.attr"],
     ns: syntax["xml.ns"], value: syntax["xml.value"],     comment: syntax["xml.comment"], entity: syntax["xml.entity"], default: syntax["xml.text"] },
   wrap: new Set(["text", "value", "comment"]),

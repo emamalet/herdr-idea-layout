@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { layout, focused, spaces, terminals, props, run, theme, hc, exec, notify, nextCommand, shared, setShared, checking, window, openOverlay } from "herdr";
+import { layout, focused, spaces, terminals, panes, props, run, theme, hc, exec, notify, nextCommand, shared, setShared, checking, window, openOverlay } from "herdr";
 import { TOOLS, IDLE, SHELLS, defaultShell, spaceKey, termsOf, saveTerms, addTab, icon } from "./tools.js";
 
 function find(node, id) {
@@ -115,6 +115,8 @@ export default class Stripe extends View {
           if (cmd === "hide") this.hideActive();
           else if (cmd === "run-request") await this.runRequest(cx);
           else if (cmd === "term") await this.termRequest(cx);
+          else if (cmd === "find-in-files" || cmd === "find-file") this.search(cmd === "find-file" ? "name" : "text");
+          else if (cmd === "open-file") await this.openFile(cx);
           else if (cmd.startsWith("term-")) await this.termKey(cmd.slice(5), cx);
           else if (TOOLS[cmd]) await this.toggle(cmd, cx);
         } catch (e) { notify({ title: "idea-layout", body: String(e?.message ?? e), level: "error" }); }
@@ -282,6 +284,34 @@ export default class Stripe extends View {
   }
 
   // The Maven mod asks for a command line in the Run console: shared "idea.run" = {cwd, argv}.
+  // Ctrl+Shift+F / Ctrl+Shift+N: the idea-search dialog over the folder shown (focused terminal, else Project's), in its git repo.
+  search(mode) {
+    const space = activeSpace();
+    if (!space) return;
+    const root = focused()?.cwd || shared("idea.project")?.[space.id]?.cwd || space.folder;
+    if (!root) return notify({ title: "Recherche", body: "Cet espace n'a pas de dossier.", level: "warning" });
+    openOverlay({ mod: "idea-search", kind: "dialog", width: 920, height: 660, props: { mode, root, on: space.machine ?? null } });
+  }
+
+  // idea-search's pick: shared "idea.open.req" = {file, on, line, root, n}. Opens it in a viewer tab (one per file), at that line.
+  async openFile(cx, req = shared("idea.open.req")) {
+    if (!req?.file) return;
+    const key = JSON.stringify([req.on ?? null, req.file]), before = focused()?.tab, all = shared("idea.viewer.tabs") ?? {}, tabs = {};
+    for (const [id, v] of Object.entries(all)) if (v?.key && panes().some(p => p.tab === id && p.mod === "idea-viewer")) tabs[id] = v;
+    setShared("idea.viewer.goto", { key, line: req.line ?? null, n: Date.now() });
+    const open = Object.keys(tabs).find(id => tabs[id].key === key);
+    if (open) return run("tab.select", { id: open });
+    setShared("idea.viewer.tabs", tabs);
+    run("tab.new", { name: req.file.split(/[\\/]/).pop(), mod: "idea-viewer", props: { file: req.file, on: req.on ?? null, line: req.line ?? null } });
+    for (let i = 0; i < 40; i++) {
+      const f = focused(), id = f?.tab;
+      if (id && id !== before && panes().some(p => p.pane === f.pane && p.mod === "idea-viewer")) {
+        return setShared("idea.viewer.tabs", { ...(shared("idea.viewer.tabs") ?? {}), [id]: { key, cwd: req.root, on: req.on ?? null } });
+      }
+      await cx.sleep(50);
+    }
+  }
+
   async runRequest(cx) {
     const req = shared("idea.run"), space = activeSpace();
     if (!req?.argv?.length || !space) return;

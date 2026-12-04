@@ -46,7 +46,8 @@ export function tokenize(text) {
   return out;
 }
 
-export const yamlView = (lines, t, font, syntax) => spanView("yaml", lines, t, font, {
+export const yamlView = (lines, t, font, syntax, at) => spanView("yaml", lines, t, font, {
+  ...at,
   color: { top: syntax["yaml.top"], key: syntax["yaml.key"], value: syntax["yaml.value"], string: syntax["yaml.string"],
     comment: syntax["yaml.comment"], anchor: syntax["yaml.anchor"], default: syntax["yaml.plain"] },
   bold: new Set(["top", "key"]),

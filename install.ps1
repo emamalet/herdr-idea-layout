@@ -21,14 +21,20 @@ if (Get-Command npm -ErrorAction SilentlyContinue) {
     try { npm install --omit=dev --no-audit --no-fund | Out-Null } finally { Pop-Location }
 }
 
-# Merge the shortcuts key by key; your existing bindings win.
+# Merge the shortcuts key by key; your existing bindings win, except Herdr's terminal search on
+# ctrl-shift-f, which gives way to Find in Files (terminal search moves to alt-shift-f).
 $keysFile = Join-Path $dst "keys.json"
-$ours = (Get-Content (Join-Path $src "keys.json") -Raw | ConvertFrom-Json)."layout:idea-layout"
+$ours = Get-Content (Join-Path $src "keys.json") -Raw | ConvertFrom-Json
 $theirs = if (Test-Path $keysFile) { Copy-Item $keysFile "$keysFile.bak" -Force; Get-Content $keysFile -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
-if (-not $theirs."layout:idea-layout") { $theirs | Add-Member "layout:idea-layout" ([pscustomobject]@{}) }
-foreach ($p in $ours.PSObject.Properties) {
-    if ($theirs."layout:idea-layout".PSObject.Properties.Name -contains $p.Name) { Write-Host "Raccourci $($p.Name) déjà défini, conservé." }
-    else { $theirs."layout:idea-layout" | Add-Member $p.Name $p.Value }
+foreach ($section in $ours.PSObject.Properties) {
+    if (-not $theirs.($section.Name)) { $theirs | Add-Member $section.Name ([pscustomobject]@{}) }
+    $mine = $theirs.($section.Name)
+    foreach ($p in $section.Value.PSObject.Properties) {
+        $has = $mine.PSObject.Properties.Name -contains $p.Name
+        if ($has -and $section.Name -eq "terminal" -and $p.Name -eq "ctrl-shift-f" -and $mine.($p.Name) -eq "terminal.search") { $mine.($p.Name) = $p.Value }
+        elseif ($has) { Write-Host "Raccourci $($p.Name) ($($section.Name)) déjà défini, conservé." }
+        else { $mine | Add-Member $p.Name $p.Value }
+    }
 }
 $theirs | ConvertTo-Json -Depth 10 | Set-Content $keysFile -Encoding utf8NoBOM
 
