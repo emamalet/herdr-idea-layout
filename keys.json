@@ -1,0 +1,19 @@
+{
+  "layout:idea-layout": {
+    "alt-1": "idea-stripe.project",
+    "alt-0": "idea-stripe.commit",
+    "alt-9": "idea-stripe.git",
+    "alt-f12": "idea-stripe.terminal",
+    "alt-8": "idea-stripe.agents",
+    "alt-4": "idea-stripe.run",
+    "alt-shift-m": "idea-stripe.maven",
+    "alt-shift-d": "idea-stripe.database",
+    "alt-shift-q": "idea-stripe.dbconsole",
+    "alt-shift-t": "idea-stripe.term-new",
+    "alt-shift-right": "idea-stripe.term-next",
+    "alt-shift-left": "idea-stripe.term-prev",
+    "alt-shift-w": "idea-stripe.term-close",
+    "alt-shift-s": "idea-stripe.term-menu",
+    "shift-escape": "idea-stripe.hide"
+  }
+}

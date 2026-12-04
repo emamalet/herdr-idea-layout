@@ -1,0 +1,1 @@
+{"name":"idea-database","private":true,"type":"module","dependencies":{"pg":"^8.23.1"}}

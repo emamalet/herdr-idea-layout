@@ -1,0 +1,336 @@
+{
+  "id": "root",
+  "type": "column",
+  "toast": "idea-toast",
+  "children": [
+    {
+      "id": "idea-top",
+      "type": "row",
+      "children": [
+        {
+          "id": "idea-topbar",
+          "type": "block",
+          "content": {
+            "mod": "idea-topbar"
+          },
+          "size": {
+            "px": 440
+          },
+          "window_drag": true
+        },
+        {
+          "id": "tabs",
+          "type": "block",
+          "content": {
+            "mod": "idea-tabs"
+          },
+          "window_drag": true
+        }
+      ],
+      "size": {
+        "px": 40
+      },
+      "resizable": false
+    },
+    {
+      "id": "idea-body",
+      "type": "row",
+      "children": [
+        {
+          "id": "idea-stripe-left",
+          "type": "block",
+          "content": {
+            "mod": "idea-stripe",
+            "props": {
+              "side": "left"
+            }
+          },
+          "size": {
+            "px": 40
+          },
+          "min": 40,
+          "max": 40
+        },
+        {
+          "id": "idea-work",
+          "type": "column",
+          "children": [
+            {
+              "id": "idea-upper",
+              "type": "row",
+              "children": [
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "agents",
+                          "type": "block",
+                          "content": {
+                            "mod": "idea-projects",
+                            "props": {
+                              "tint": "#191a1c"
+                            }
+                          }
+                        },
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "idea-files",
+                            "props": {
+                              "tint": "#191a1c"
+                            }
+                          }
+                        }
+                      ],
+                      "active": "files"
+                    }
+                  ],
+                  "size": {
+                    "px": 300
+                  },
+                  "min": 200,
+                  "max": 800,
+                  "background": "#191a1c",
+                  "radius": 10,
+                  "padding": 4,
+                  "hidden": true
+                },
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "pane"
+                        },
+                        "reveal": "always",
+                        "height": 28,
+                        "position": "top"
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "background"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "background"
+                      },
+                      "radius": 0,
+                      "gap": 4,
+                      "lone": true
+                    }
+                  },
+                  "background": "background",
+                  "padding": 4,
+                  "radius": 10
+                },
+                {
+                  "id": "idea-right",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "idea-right-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "commit",
+                          "type": "block",
+                          "content": {
+                            "mod": "idea-commit",
+                            "props": {
+                              "tint": "#191a1c"
+                            }
+                          }
+                        },
+                        {
+                          "id": "maven",
+                          "type": "block",
+                          "content": {
+                            "mod": "idea-maven",
+                            "props": {
+                              "tint": "#191a1c"
+                            }
+                          }
+                        },
+                        {
+                          "id": "database",
+                          "type": "block",
+                          "content": {
+                            "mod": "idea-database",
+                            "props": {
+                              "tint": "#191a1c"
+                            }
+                          }
+                        }
+                      ],
+                      "active": "maven"
+                    }
+                  ],
+                  "size": {
+                    "px": 309
+                  },
+                  "min": 220,
+                  "max": 900,
+                  "background": "#191a1c",
+                  "radius": 10,
+                  "padding": 4,
+                  "hidden": true
+                }
+              ],
+              "divider": {
+                "width": 4,
+                "color": "#00000000",
+                "hover": "accent"
+              }
+            },
+            {
+              "id": "idea-bottom",
+              "type": "column",
+              "children": [
+                {
+                  "id": "idea-dockbar",
+                  "type": "block",
+                  "content": {
+                    "mod": "idea-dockbar",
+                    "props": {
+                      "colors": {
+                        "chrome": "#1f1f1f",
+                        "border": "#1f1f1f"
+                      }
+                    }
+                  },
+                  "size": {
+                    "px": 30
+                  },
+                  "resizable": false
+                },
+                {
+                  "id": "idea-bottom-body",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "terminal",
+                      "type": "block",
+                      "content": {
+                        "mod": "idea-placeholder",
+                        "props": {
+                          "title": "Terminal",
+                          "icon": "terminal",
+                          "text": "Ouverture du terminal…"
+                        }
+                      },
+                      "background": "background"
+                    },
+                    {
+                      "id": "run",
+                      "type": "block",
+                      "content": {
+                        "mod": "idea-placeholder",
+                        "props": {
+                          "title": "Run",
+                          "icon": "run",
+                          "text": "Rien n'a encore été lancé. Double-cliquez un goal dans Maven."
+                        }
+                      },
+                      "background": "background"
+                    },
+                    {
+                      "id": "git",
+                      "type": "block",
+                      "content": {
+                        "mod": "idea-git",
+                        "props": {
+                          "tint": "#1f1f1f"
+                        }
+                      }
+                    },
+                    {
+                      "id": "dbconsole",
+                      "type": "block",
+                      "content": {
+                        "mod": "idea-database",
+                        "props": {
+                          "view": "console"
+                        }
+                      }
+                    }
+                  ],
+                  "active": "terminal"
+                }
+              ],
+              "size": {
+                "px": 246
+              },
+              "min": 120,
+              "max": 900,
+              "hidden": true,
+              "background": "#1f1f1f",
+              "radius": 10,
+              "padding": 4
+            }
+          ],
+          "padding": [
+            4,
+            6
+          ],
+          "divider": {
+            "width": 4,
+            "color": "#00000000",
+            "hover": "accent"
+          }
+        },
+        {
+          "id": "idea-stripe-right",
+          "type": "block",
+          "content": {
+            "mod": "idea-stripe",
+            "props": {
+              "side": "right"
+            }
+          },
+          "size": {
+            "px": 40
+          },
+          "min": 40,
+          "max": 40
+        }
+      ],
+      "gap": 0,
+      "divider": {
+        "width": 0,
+        "color": "#00000000"
+      }
+    },
+    {
+      "id": "status",
+      "type": "block",
+      "content": {
+        "mod": "workspace-status"
+      },
+      "size": {
+        "px": 26
+      }
+    }
+  ],
+  "background": "chrome",
+  "theme": "idea-layout",
+  "terminal_padding": [
+    10,
+    8
+  ],
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    13
+  ],
+  "preview": "layouts/idea-layout.svg"
+}
