@@ -1,6 +1,6 @@
 // New worktree dialog, like Orca's: pick the project and the branch to start from, then type a branch.
 // The field suggests: a new branch, an existing local branch, a remote one to track, or a checkout already there.
-// props: { folder (the project's main checkout), projects: [{ main, name }], branch (optional, typed in the field) }
+// props: { folder (the project's main checkout), projects: [{ main, name }], branch (optional, typed in the field), base (optional, the branch to start from) }
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, exec, home, appHome, readTextFile } from "herdr";
@@ -64,6 +64,7 @@ export default class NewWorktree extends View {
     this.more = false;
     this.mode = null; // "project" | "base": that list opens in place of the suggestions
     this.text = p.branch ?? "";
+    this.base = p.base ?? null;
     this.at = 0;
     this.busy = false;
     this.error = "";

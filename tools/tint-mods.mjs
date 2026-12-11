@@ -18,8 +18,63 @@ function openInCentre(names, src) {
   const viewer = pane?.mod === "idea-viewer" ? shared("idea.viewer.tabs")?.[f.tab] : null;
   const keep = viewer ?? (!here && pane && !pane.terminal ? last[space?.id] : null);
   if (keep?.cwd) return { cwd: keep.cwd, on: keep.on, space: space?.id };${ret}`);
+  // Project follows the file shown in the centre (like IntelliJ's "always select opened file"): its folders open,
+  // the row is selected and scrolled into view. A click on a file selects its row too.
+  const patches = [
+    ['import { v_flex, h_flex, Editor, EditorState } from "gpui-base";', 'import { v_flex, h_flex, Editor, EditorState, ScrollHandle } from "gpui-base";'],
+    ["    this.saved = new Map();\n", "    this.saved = new Map(); this.scroll = ScrollHandle.new(); this.selected = null;\n"],
+    ["    else this.refreshIfDue(cx);\n", "    else this.refreshIfDue(cx);\n    this.reveal(cx);\n"],
+    ["overflow_y_scrollbar().p(6).children(this.rows(\"\", 0, [], t))", "overflow_y_scrollbar().track_scroll(this.scroll).p(6).children(this.treeRows(t, cx))"],
+    ["      out.push(h_flex().id(`file-${top}`)", "      if (!entry.dir && path === this.selected) this.selIndex = out.length;\n      out.push(h_flex().id(`file-${top}`)"],
+    [".cursor_pointer().hover(s => s.bg(t.hover))\n        .on_click((_e, cx) => entry.dir ?", ".cursor_pointer().bg(!entry.dir && path === this.selected ? t.selected : \"#00000000\").hover(s => s.bg(!entry.dir && path === this.selected ? t.selected : t.hover))\n        .on_click((_e, cx) => entry.dir ?"],
+    ["\n  show(path, cx) {", `
+  treeRows(t, cx) {
+    this.selIndex = -1;
+    const rows = this.rows("", 0, [], t);
+    if (this.wantScroll && this.selIndex >= 0 && !this.pending.size) {
+      this.wantScroll = false;
+      this.scroll.scroll_to_item(this.selIndex);
+      cx.spawn(async cx => { await cx.sleep(150); this.scroll.scroll_to_item(this.selIndex); });
+    }
+    return rows;
+  }
+
+  reveal(cx) {
+    const f = focused(), pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
+    const v = pane?.mod === "idea-viewer" ? shared("idea.viewer.tabs")?.[f.tab] : null;
+    if (!v?.key || !this.root || v.cwd !== this.root) return;
+    const id = \`\${f.tab}|\${v.key}\`;
+    if (id === this.revealed) return;
+    const norm = s => s.replace(/\\\\/g, "/"), root = norm(this.root).replace(/\\/$/, ""), file = norm(JSON.parse(v.key)[1]);
+    if (!file.toLowerCase().startsWith(root.toLowerCase() + "/")) return;
+    this.revealed = id;
+    const parts = file.slice(root.length + 1).split("/");
+    this.selected = parts.join("/"); this.wantScroll = true;
+    for (let i = 1; i < parts.length; i++) {
+      const path = parts.slice(0, i).join("/");
+      if (this.folders.has(path)) continue;
+      this.folders.add(path);
+      if (this.entries.has(path) || this.pending.has(path)) continue;
+      const context = this.context;
+      this.pending.add(path);
+      cx.spawn(async cx => {
+        try { await this.loadFolder(path, context); this.compact(path, cx); }
+        catch (e) { if (this.current(context)) this.error = String(e); }
+        finally { if (this.context === context) this.pending.delete(path); cx.notify(); }
+      });
+    }
+  }
+
+  show(path, cx) {`],
+  ];
+  src = src.replace(/\r\n/g, "\n");
+  for (const [a, b] of patches) {
+    if (!src.includes(a)) throw new Error(`mods/files: code inattendu (reveal): ${a.slice(0, 50)}`);
+    src = src.replace(a, () => b);
+  }
   src = src.replace(click,   ": this.open(path, cx))").replace("\n  show(path, cx) {", `
     open(path, cx) {
+    this.selected = path;
     const root = this.root, on = this.on, file = \`\${root}/\${path}\`, key = JSON.stringify([on, file]);
     const before = focused()?.tab, all = shared("idea.viewer.tabs") ?? {}, tabs = {};
     for (const [id, v] of Object.entries(all)) if (v?.key && panes().some(p => p.tab === id && p.mod === "idea-viewer")) tabs[id] = v;
@@ -128,10 +183,9 @@ for (const name of ["files", "changes", "agents"]) {
 }
 
 // Top bar tabs: switching space may show that space's remembered tool, but never hides the left panel.
-// The + sits right after the last tab (inside the scrolled row) and opens idea-new-menu.
-// No Files button at the right: the left stripe already has it.
-// File tabs (every pane a viewer, diff or database grid) are left out: idea-pane shows them above the centre pane.
-// A middle click closes a tab.
+// // No Files button at the right: the left stripe already has it.
+// No tabs at all: idea-pane shows every tab (Copilot / terminals and files) above the centre pane, with the +.
+// The left panel follows the active tab: a file tab shows Project (files), an agent tab shows Agents.
 {
   const from = join(home, "mods", "tabs"), to = join(home, "mods", "idea-tabs");
   const hide = `\n          else run("layout.hide", { id: "panel" });`;
@@ -143,12 +197,26 @@ for (const name of ["files", "changes", "agents"]) {
   const right = `        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay(`;
   if (!src.includes(right) || !src.includes(hide) || !src.includes(shown) || !src.includes(plus) || !src.includes(files) || !src.includes("const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;")) throw new Error("mods/tabs: code inattendu");
   src = src.replace(hide, "").replace(files, "").replace(shown, `const FILE_MODS = new Set(["idea-viewer", "idea-commit", "idea-database"]), all = panes();
-    const shown = (space?.tabs ?? []).filter(x => { const ps = all.filter(p => p.tab === x.id); return !ps.length || !ps.every(p => FILE_MODS.has(p.mod)); });`).replace("const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;",
+    const shown = [];`).replace("const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;",
     "const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : now;")
     .replace(right, `        .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); })
 ${right}`)
-    .replace(plus, `        .children(shown.map(item))
-        .child(button("tab-new", "+", () => openOverlay({ mod: "idea-new-menu", kind: "popup", width: 250, height: 543 }))))`);
+    .replace(plus, `        .children(shown.map(item)))`)
+    .replace("    this.syncPanel(space, panel, body, enabled);", "    this.syncPanel(space, panel, body, enabled);\n    this.followTab(space, all, body, FILE_MODS);")
+    .replace("  render() {\n    const t = theme();", `  // A new active tab picks the left panel: files for a file tab, Agents for an agent tab. A space switch keeps its own choice.
+  followTab(space, all, body, FILE_MODS) {
+    const tab = space?.tabs.find(x => x.active);
+    if (!tab) return;
+    if (this.followSpace !== space.id) { this.followSpace = space.id; this.followTabId = tab.id; return; }
+    if (this.followTabId === tab.id) return;
+    this.followTabId = tab.id;
+    const ps = all.filter(p => p.tab === tab.id);
+    const want = !ps.length ? null : ps.every(p => FILE_MODS.has(p.mod)) ? "files" : ps.some(p => p.program?.agent) ? "agents" : null;
+    if (want && body?.active !== want) run("layout.select", { stack: "panel-body", child: want });
+  }
+
+  render() {
+    const t = theme();`);
   mkdirSync(to, { recursive: true });
   writeFileSync(join(to, "main.js"), `// Generated by herdr-idea-layout/tools/tint-mods.mjs from mods/tabs. Do not edit.\n${src}`);
   copyFileSync(join(from, "mod.json"), join(to, "mod.json"));

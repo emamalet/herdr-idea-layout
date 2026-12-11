@@ -24,9 +24,9 @@ export default class Topbar extends View {
 
   bar() {
     const t = theme(), space = spaces().find(s => s.active);
-    const chip = (id, children, action, tip) => h_flex().id(id).h(28).px(8).gap(6).flex_none().items_center().rounded(6)
+    const chip = (id, children, action, tip, down = stop) => h_flex().id(id).h(28).px(8).gap(6).flex_none().items_center().rounded(6)
       .text_color(t.foreground).hover(s => s.bg(t.hover)).tooltip(tip)
-      .on_mouse_down("left", stop).on_click(action).children(children);
+      .on_mouse_down("left", down).on_click(action).children(children);
     // The block is sized to its content, so the tabs start right after the branch.
     return h_flex().size_full().pl(8).items_center().bg(t.chrome).text_size(13).child(h_flex().flex_none().gap(2).items_center()
       .on_size_change((size) => {
@@ -43,7 +43,10 @@ export default class Topbar extends View {
         svg(icon("branch")).size(15).text_color(t.muted),
         div().max_w(200).truncate().child(space.branch),
         svg(icon("chevron")).size(14).text_color(t.muted),
-      ], () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "Worktrees"))));
+      ], () => openOverlay({ mod: "idea-branches", kind: "popup", frame: "none", width: 700, height: 440, at: { x: this.branchX ?? 150, y: 38 },
+        props: { folder: panes().find(p => p.focused)?.cwd ?? space.folder, machine: space.machine } }), "Branches",
+      // The popup opens under the chip: its left edge, in window pixels.
+      (e, cx) => { cx.stop_propagation(); if (e.position && e.local_position) this.branchX = Math.max(0, e.position.x - e.local_position.x); }))));
   }
 
   menu() {
