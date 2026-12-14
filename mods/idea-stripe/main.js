@@ -58,7 +58,8 @@ async function shellArgv(shell, space) {
     ? r.stdout.trim().replace(/[\\/]mingw64[\\/]libexec[\\/]git-core$/i, "") + "/bin/bash.exe"
     : null).catch(() => null);
   const path = await gitBash;
-  if (path) return [path, "--login", "-i"];
+  // A login bash goes to $HOME unless CHERE_INVOKING is set; hc run cannot set env, so set it from a wrapper.
+  if (path) return [path, "-c", 'CHERE_INVOKING=1 exec "$0" --login -i', path];
   notify({ title: "Terminal", body: "Git Bash introuvable (Git for Windows) : ouverture du shell par défaut.", level: "warning" });
   return [];
 }

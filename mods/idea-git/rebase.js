@@ -43,9 +43,9 @@ export function sequenceEditor(lines) {
 }
 
 // Why the plan can't run, or null.
-export function invalid(plan) {
+export function invalid(plan, base) {
   const kept = plan.filter(s => s.action !== "drop");
-  if (!kept.length) return "Tous les commits seraient supprimés";
+  if (!kept.length && !base) return "Tous les commits seraient supprimés";
   if (kept[0].action === "squash" || kept[0].action === "fixup") return "Le premier commit conservé ne peut pas être fusionné avec un précédent";
   const empty = plan.find(s => s.action === "reword" && !s.message?.trim());
   if (empty) return `Message vide pour ${empty.hash.slice(0, 8)}`;

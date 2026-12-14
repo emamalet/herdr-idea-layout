@@ -1,5 +1,5 @@
 // The Commit window's diff tab (props.view "diff"): one file's changes, old lines on red, new lines on green,
-// with the old and new line numbers. Staged files compare the index to HEAD, others the working tree to the index.
+// with the old and new line numbers. Staged files compare the index to HEAD, others the working tree to the index; props.commit shows that commit's change.
 // Ctrl+F finds in it (the viewer's find bar); a double click on a line opens the file there, "Modifier" in its Editor.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
@@ -12,7 +12,7 @@ const icon = (name) => name.includes("/") ? name : `mods/idea-stripe/icons/${nam
 const ADDED = "#2a4a33", REMOVED = "#5a2d30", ADDED_MARK = "#3d6e48", REMOVED_MARK = "#8a3d42";
 const CTX = "IdeaDiff";
 
-const keyOf = (p) => `${p.staged ? "s" : "u"}|${p.on ?? ""}|${p.root}|${p.path}`;
+const keyOf = (p) => `${p.commit ? "c" + p.commit : p.staged ? "s" : "u"}|${p.on ?? ""}|${p.root}|${p.path}`;
 
 // Shows the file's diff in its centre tab, reusing the one already open for it.
 export async function openDiff(p, cx) {
@@ -71,7 +71,8 @@ async function loadDiff(view, cx, quiet = false) {
   if (!quiet) cx.notify();
   try {
     let args;
-    if (p.status === "?") args = ["diff", "--no-index", "--no-color", ctx, "--", "/dev/null", p.path];
+    if (p.commit) args = ["show", "--no-color", "--format=", "-M", ctx, p.commit, "--", ...(p.from ? [p.from] : []), p.path];
+    else if (p.status === "?") args = ["diff", "--no-index", "--no-color", ctx, "--", "/dev/null", p.path];
     else if (p.staged) args = ["diff", "--cached", "--no-color", "-M", ctx, "--", ...(p.from ? [p.from] : []), p.path];
     else args = ["diff", "--no-color", ctx, "--", p.path];
     const r = await exec("git", [...GIT, ...args], { cwd: p.root, on: p.on ?? null, timeout: 30000 });
@@ -112,7 +113,7 @@ function closeFind(view, cx) {
 // The file at a diff row: its line in the working tree (a removed line goes to where it was, the next kept line).
 function openAt(view, i, edit, cx) {
   const p = view.diff, rows = view.rows ?? [];
-  if (p.path.endsWith("/")) return;
+  if (p.path.endsWith("/") || p.commit) return;
   let line = null;
   for (let j = i; j < rows.length && line === null; j++) if (rows[j].new !== undefined) line = rows[j].new;
   setShared("idea.open.req", { file: `${p.root}/${p.path}`, on: p.on ?? null, line: line ?? 1, root: p.root, edit, n: Date.now() });
@@ -169,13 +170,13 @@ export function renderDiff(view, t) {
       .child(div().flex_none().font_semibold().child(p.path.replace(/\/$/, "").split("/").pop()))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(p.from ? `${p.from} → ${p.path}` : p.path.replace(/\/$/, "").split("/").slice(0, -1).join("/")))
       .child(div().flex_none().px(6).py(1).rounded(4).bg(t.raised).text_size(11).text_color(t.muted)
-        .child(p.status === "?" ? "Nouveau fichier" : p.staged ? "Stagé · index ↔ HEAD" : "Non stagé · copie de travail ↔ index"))
+        .child(p.commit ? `Commit ${p.commit.slice(0, 8)}` : p.status === "?" ? "Nouveau fichier" : p.staged ? "Stagé · index ↔ HEAD" : "Non stagé · copie de travail ↔ index"))
       .when(Boolean(view.rows), el => el
         .child(div().flex_none().text_size(12).text_color(t.ansi2).child(`+${view.added}`))
         .child(div().flex_none().text_size(12).text_color(t.ansi1).child(`−${view.removed}`)))
       .child(div().w(1).h(16).mx(2).bg(t.raised))
       .child(tool("diff-find", "mods/idea-viewer/icons/search.svg", "Rechercher (Ctrl+F)", view.finder.open, (_e, cx) => view.finder.open ? closeFind(view, cx) : openFind(view, cx)))
-      .when(!p.path.endsWith("/") && !p.on, el => el.child(div().id("diff-edit").h(24).px(8).gap(5).flex_none().flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
+      .when(!p.path.endsWith("/") && !p.on && !p.commit, el => el.child(div().id("diff-edit").h(24).px(8).gap(5).flex_none().flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
         .bg(t.raised).text_color(t.muted).hover(s => s.text_color(t.foreground)).tooltip("Ouvrir le fichier dans l'éditeur, au premier changement (ou double-clic sur une ligne)")
         .on_click((_e, cx) => openAt(view, Math.max(0, rows.findIndex(x => x.kind === "add" || x.kind === "del")), true, cx))
         .child(svg("mods/idea-viewer/icons/pencil.svg").size(13)).child("Modifier"))))

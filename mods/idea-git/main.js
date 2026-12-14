@@ -5,7 +5,7 @@
 // rebase/merge/cherry-pick/revert: continue, skip, abort and the conflicted files.
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, Editor, EditorState, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { spaces, panes, focused, layout, exec, theme as herdrTheme, settings, window, openOverlay, closeOverlay, nextCommand, checking, props, shared, setShared } from "herdr";
+import { spaces, panes, focused, layout, exec, theme as herdrTheme, settings, window, openOverlay, closeOverlay, nextCommand, checking, props, shared, setShared, run } from "herdr";
 import { ACTIONS, todo, sequenceEditor, invalid } from "./rebase.js";
 // Herdr gives mods only the root's colors for now: the layout block can override some in props.colors.
 const theme = () => { const p = props(); return { ...herdrTheme(), ...(p?.tint && { background: p.tint, chrome: p.tint }), ...p?.colors }; };
@@ -203,21 +203,41 @@ export default class Git extends View {
     });
   }
 
-  showDiff(file, cx) {
-    const hash = this.detail?.hash;
-    this.closeDiff(); this.diffFile = file.path;
+  // Double click on a file: its change in a centre diff tab (idea-commit, props.commit), reusing the one already open.
+  openFileDiff(f, cx) {
+    const commit = this.detail?.hash;
+    if (!commit) return;
+    const TABS = "idea.commit.diffs", key = `c${commit}|${this.on ?? ""}|${this.root}|${f.path}`;
+    const tabs = shared(TABS) ?? {}, open = Object.keys(tabs).find(id => tabs[id] === key && panes().some(x => x.tab === id && x.mod === "idea-commit"));
+    if (open) return run("tab.select", { id: open });
+    const before = focused()?.tab;
+    run("tab.new", { name: `${f.path.split("/").pop()} (diff)`, mod: "idea-commit", props: { view: "diff", root: this.root, on: this.on, path: f.path, from: f.from, status: f.status, commit } });
     cx.spawn(async (cx) => {
-      const r = await this.git(["show", "--no-color", "--format=", hash, "--", ...(file.from ? [file.from] : []), file.path]).catch(e => ({ code: 1, stdout: String(e) }));
-      if (this.diffFile !== file.path || this.detail?.hash !== hash) return;
-      const t = theme(), text = r.stdout || "(pas de différence textuelle)";
-      this.diff = EditorState.new({ language: "diff", readonly: true, line_numbers: false, folding: false,
-        value: text.length > 400000 ? text.slice(0, 400000) + "\n… (tronqué)" : text,
-        syntax: { keyword: t.ansi4, string: t.ansi2, comment: t.dim, function: t.ansi5, type: t.ansi3, number: t.ansi1, constant: t.ansi6, operator: t.ansi1 } });
-      cx.notify();
+      for (let i = 0; i < 40; i++) {
+        const cur = focused();
+        if (cur?.tab && cur.tab !== before && panes().some(x => x.pane === cur.pane && x.mod === "idea-commit")) return setShared(TABS, { ...(shared(TABS) ?? {}), [cur.tab]: key });
+        await cx.sleep(50);
+      }
     });
   }
 
-  closeDiff() { this.diff?.release(); this.diff = null; this.diffFile = null; }
+  // A conflicted file in the three-way merge tab (idea-commit, props.view "merge"), reusing the one already open.
+  openMerge(path, cx) {
+    const TABS = "idea.commit.diffs", key = `m|${this.on ?? ""}|${this.root}|${path}`;
+    const tabs = shared(TABS) ?? {}, open = Object.keys(tabs).find(id => tabs[id] === key && panes().some(x => x.tab === id && x.mod === "idea-commit"));
+    if (open) return run("tab.select", { id: open });
+    const before = focused()?.tab;
+    run("tab.new", { name: `${path.split("/").pop()} (fusion)`, mod: "idea-commit", props: { view: "merge", root: this.root, on: this.on, path } });
+    cx.spawn(async (cx) => {
+      for (let i = 0; i < 40; i++) {
+        const cur = focused();
+        if (cur?.tab && cur.tab !== before && panes().some(x => x.pane === cur.pane && x.mod === "idea-commit")) return setShared(TABS, { ...(shared(TABS) ?? {}), [cur.tab]: key });
+        await cx.sleep(50);
+      }
+    });
+  }
+
+  closeDiff() { this.fileSel = null; }
 
   askCheckout(branch) {
     if (branch.current) return;
@@ -357,7 +377,7 @@ export default class Git extends View {
     cx.spawn(async (cx) => {
       try {
         const plan = (await this.since(base)).map(r => r.hash === hash ? { ...r, ...change } : r);
-        const why = invalid(plan);
+        const why = invalid(plan, base);
         if (why) throw new Error(why);
         this.act(title, [this.rebaseArgs(base, plan)], cx);
       } catch (e) { this.report("error", `${title} impossible`, String(e?.message ?? e), null, cx); }
@@ -377,7 +397,7 @@ export default class Git extends View {
         const rows = await this.since(base);
         if (!rows.length) throw new Error("Aucun commit à réécrire");
         const order = rows.map(r => r.hash).join();
-        this.dialog({ kind: "plan", label, rows: rows.map(({ hash, short, subject, body }) => ({ hash, short, subject, body })), sel: rows.filter(r => picked.includes(r.hash)).map(r => r.hash) }, (r, cx) => {
+        this.dialog({ kind: "plan", label, base, rows: rows.map(({ hash, short, subject, body }) => ({ hash, short, subject, body })), sel: rows.filter(r => picked.includes(r.hash)).map(r => r.hash) }, (r, cx) => {
           if (r.plan.every(s => s.action === "pick") && r.plan.map(s => s.hash).join() === order) return this.report("success", "Rebase interactif", "Rien à changer", null, cx);
           this.act("Rebase interactif", [this.rebaseArgs(base, r.plan)], cx);
         });
@@ -397,7 +417,7 @@ export default class Git extends View {
       const message = r.action === "reword" ? r.state.value().trim() : undefined;
       return { hash: r.hash, action: r.action === "reword" && message === r.body ? "pick" : r.action, message };
     });
-    m.error = invalid(plan);
+    m.error = invalid(plan, m.base);
     if (m.error) return cx.notify();
     this.answer({ plan });
   }
@@ -509,7 +529,7 @@ export default class Git extends View {
           const at = rest.findIndex(r => r.hash === hashes[0]) + 1;
           plan = [...rest.slice(0, at), ...joined, ...rest.slice(at)];
         }
-        const why = invalid(plan);
+        const why = invalid(plan, base);
         if (why) throw new Error(why);
         this.picked = [];
         this.act(title, [this.rebaseArgs(base, plan)], cx);
@@ -745,24 +765,35 @@ export default class Git extends View {
     if (!this.selected) return div().p(12).text_color(t.dim).child("Sélectionnez un commit · Ctrl/Maj+clic pour en sélectionner plusieurs · clic droit pour les actions");
     if (!d) return div().p(12).text_color(t.dim).child("Chargement…");
     if (d.error) return div().p(12).text_color(t.blocked).child(d.error);
-    if (this.diffFile) return v_flex().size_full().min_h(0)
-      .child(h_flex().h(28).flex_none().px(8).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().id("diff-back").cursor_pointer().text_color(t.muted).hover(s => s.text_color(t.foreground)).on_click((_e, cx) => { this.closeDiff(); cx.notify(); }).child("←"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(this.diffFile)))
-      .child(this.diff ? Editor.new(this.diff).font_family(mono).text_size(12).flex_1().min_h(0) : div().p(12).text_color(t.dim).child("Chargement…"));
     const color = { A: t.ansi2, M: t.ansi4, D: t.ansi1, R: t.ansi5 };
-    return v_flex().id("detail-scroll").size_full().min_h(0).overflow_y_scrollbar().p(10).gap(8)
-      .when(this.picked.length > 1, el => el.child(div().px(6).py(4).rounded(4).bg(t.selected).text_size(11.5).text_color(t.foreground)
+    const files = v_flex().id("detail-files").w_full().min_h(0).overflow_y_scrollbar().p(6).gap(1)
+      .when(this.picked.length > 1, el => el.child(div().px(6).py(4).mb(4).rounded(4).bg(t.selected).text_size(11.5).text_color(t.foreground)
         .child(`${this.picked.length} commits sélectionnés · clic droit pour squash, fixup, drop…`)))
-      .child(v_flex().gap(4).children(d.files.map((f, i) => h_flex().id(`f-${i}`).h(22).flex_none().px(4).gap(6).items_center().rounded(4).cursor_pointer()
-        .hover(s => s.bg(t.hover)).tooltip(`${STATUS[f.status] ?? f.status}${f.from ? ` depuis ${f.from}` : ""} · clic : diff`)
-        .on_click((_e, cx) => this.showDiff(f, cx))
+      .children(d.files.map((f, i) => h_flex().id(`f-${i}`).h(22).flex_none().px(4).gap(6).items_center().rounded(4).cursor_pointer()
+        .bg(this.fileSel === f.path ? t.selected : "#00000000").hover(s => s.bg(this.fileSel === f.path ? t.selected : t.hover))
+        .tooltip(`${STATUS[f.status] ?? f.status}${f.from ? ` depuis ${f.from}` : ""} · double-clic : modifications`)
+        .on_click((e, cx) => { this.fileSel = f.path; if (e?.click_count >= 2) this.openFileDiff(f, cx); cx.notify(); })
         .child(div().w(12).flex_none().font_family(mono).text_color(color[f.status] ?? t.muted).child(f.status))
-        .child(div().flex_1().min_w(0).truncate().text_color(color[f.status] ?? t.foreground).child(f.path)))))
-      .child(div().h(1).flex_none().bg(t.border))
+        .child(div().flex_1().min_w(0).truncate().text_color(color[f.status] ?? t.foreground).child(f.path))));
+    const message = v_flex().id("detail-message").w_full().min_h(0).overflow_y_scrollbar().p(10).gap(8)
       .child(div().text_color(t.foreground).whitespace_normal().child(d.body))
       .child(div().text_size(11.5).text_color(t.muted).child(`${d.hash.slice(0, 10)} · ${d.author}`))
       .child(div().text_size(11.5).text_color(t.dim).child(d.date));
+    const h = Math.max(50, Math.min(this.filesH ?? 200, (this.detailH || 400) - 70));
+    return v_flex().id("git-detail").size_full().min_h(0)
+      .on_size_change((size) => { this.detailH = size.height; })
+      .on_window_mouse_move((e, cx) => {
+        const y = e.local_position?.y ?? -1;
+        if (e.pressed_button !== "left") { this.splitDrag = null; this.overSplit = y >= h - 2 && y <= h + 11; return; }
+        if (!this.splitDrag && this.overSplit) this.splitDrag = { y: this.lastY ?? e.position.y, h };
+        this.lastY = e.position.y;
+        if (!this.splitDrag) return;
+        this.filesH = Math.max(50, this.splitDrag.h + e.position.y - this.splitDrag.y); cx.notify();
+      })
+      .child(files.h(h).flex_none())
+      .child(h_flex().id("git-detail-split").h(9).w_full().flex_none().cursor_row_resize().items_center().bg(t.chrome)
+        .child(div().w_full().h(1).bg(t.input)))
+      .child(message.flex_1());
   }
 
   statusBox(t, mono) {
@@ -804,6 +835,7 @@ export default class Git extends View {
         .children(op.conflicts.map((f, i) => h_flex().id(`cf-${i}`).h(24).flex_none().gap(6).items_center()
           .child(div().w(12).flex_none().font_family(mono).text_color(t.blocked).child("U"))
           .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).tooltip(f).child(f))
+          .child(this.button(`cf-merge-${i}`, "Fusionner…", t, (cx) => this.openMerge(f, cx), { primary: true, disabled: Boolean(this.on), tip: this.on ? "Non disponible sur une machine distante" : "Ouvre la fusion à trois volets (HEAD, résultat, entrant)" }))
           .child(this.button(`cf-ours-${i}`, "Garder HEAD", t, (cx) => this.resolve(f, "ours", cx), { disabled: Boolean(this.busy), tip: `Prend la version de ${ours}` }))
           .child(this.button(`cf-theirs-${i}`, "Garder entrant", t, (cx) => this.resolve(f, "theirs", cx), { disabled: Boolean(this.busy), tip: `Prend la version de ${theirs}` }))
           .child(this.button(`cf-add-${i}`, "Résolu", t, (cx) => this.resolve(f, null, cx), { disabled: Boolean(this.busy), tip: "Le fichier a été corrigé à la main : git add" }))))));

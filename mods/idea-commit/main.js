@@ -5,6 +5,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { initDiff, renderDiff, openDiff, closeDiffs } from "./diff.js";
+import { initMerge, renderMerge, openMerge } from "./merge.js";
 import { spaces, panes, focused, shared, layout, exec, run, settings, checking, props, theme as herdrTheme, window } from "herdr";
 // Herdr gives mods only the root's colors for now: the layout block can override some in props.colors.
 const theme = () => { const p = props(); return { ...herdrTheme(), ...(p?.tint && { background: p.tint, chrome: p.tint }), ...p?.colors }; };
@@ -59,6 +60,7 @@ function parseStatus(out) {
 export default class Commit extends View {
   init(_props, cx) {
     if (props()?.view === "diff") return checking() ? (this.diff = props()) : initDiff(this, props(), cx);
+    if (props()?.view === "merge") return checking() ? (this.merge = props()) : initMerge(this, props(), cx);
     this.staged = []; this.unstaged = []; this.head = {}; this.open = { staged: true, unstaged: true };
     this.mr = null; this.mrKey = null; this.history = null;
     this.message = TextareaState.new({ placeholder: "Message de commit", rows: 4 });
@@ -343,7 +345,7 @@ export default class Commit extends View {
     const slash = f.path.replace(/\/$/, "").lastIndexOf("/"), name = f.path.slice(slash + 1), dir = slash > 0 ? f.path.slice(0, slash) : "";
     return h_flex().id(`f-${staged ? "s" : "u"}-${f.path}`).h(24).flex_none().pl(23).pr(4).gap(6).items_center().rounded(5).cursor_pointer().hover(s => s.bg(t.hover))
       .tooltip(`${f.from ? `${f.from} → ` : ""}${f.path} · ${LABEL[f.status] ?? f.status} · double-clic : voir les changements`)
-      .on_click((e, cx) => { if (e?.click_count >= 2) openDiff({ root: this.root, on: this.on, path: f.path, from: f.from ?? null, status: f.status, staged }, cx); })
+      .on_click((e, cx) => { if (e?.click_count >= 2) (f.status === "U" && !this.on ? openMerge : openDiff)({ root: this.root, on: this.on, path: f.path, from: f.from ?? null, status: f.status, staged }, cx); })
       .child(div().w(12).flex_none().text_size(11).font_semibold().text_color(color).child(f.status === "?" ? "U" : f.status))
       .child(div().flex_none().whitespace_nowrap().text_color(color).when(f.status === "D", el => el.line_through()).child(name))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(dir))
@@ -365,6 +367,7 @@ export default class Commit extends View {
 
   render() {
     if (this.diff) return renderDiff(this, theme());
+    if (this.merge) return checking() ? div() : renderMerge(this, theme());
     const t = theme(), h = this.head ?? {}, step = this.step(), msg = this.message.value().trim();
     const enabled = !this.busy && Boolean(step) && (step !== "commit" || msg.length > 0);
     const n = h.ahead, what = this.github ? "PR" : "MR";
